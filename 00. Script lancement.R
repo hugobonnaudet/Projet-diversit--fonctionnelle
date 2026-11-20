@@ -1,0 +1,5 @@
+library(openxlsx)
+setwd("../Projet-diversité-fonctionnelle/data")
+getwd()
+d <- read.xlsx("data_S2.xlsx", sheet = 1)
+str(d)
