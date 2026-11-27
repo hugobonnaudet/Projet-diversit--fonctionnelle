@@ -1,10 +1,11 @@
 library(openxlsx)
 library(ade4)
-library(missMDA)
+library(randomForest)
 library(MASS)
 library(ggplot2)
 library(dplyr)
 library(tidyr)
+
 setwd("../Projet-diversité-fonctionnelle/data")
 getwd()
 d <- read.xlsx("data_S2.xlsx", sheet = 1)
@@ -18,7 +19,7 @@ d[is.na(d$OFL), "SpeciesName"] # Les espèces pour lesquelles il manque une vale
 summary(d$OFL)
 
 #d$OFL <- NULL # Retiré la colonne OFL 
-#Essaie avec une méthode d'imputation des données ImputePCA
+#Essaie avec une méthode d'imputation des données ImputePCA ou na.roughfix
 
 
 
@@ -27,7 +28,7 @@ d$seed_mass[d$SpeciesName == "Geranium_dissectum"] <- 2.61 #Geranium dissectum =
 d$seed_mass[d$SpeciesName == "Festuca_rubra"]      <- 1.06 #Festuca rubra = 1.06 mg
 # Pour la valeur de LPC de Helictochloa bromoides, aucune info dans la biblio
 #soit on retire la ligne, soit on lui attribue la moyenne
-
+d$BotanicalFamily[d$BotanicalFamily=="Scrophulariaceae"] <- "Plantaginaceae"
 table(d$species_group)
 
 #Regardons les distributions corrélation entre variable
@@ -52,7 +53,8 @@ par(mfrow = c(1, 1))
 
 # Imputation du NA de LPC avec imputePCA
 X     <- d_log[, num_vars]
-X_imp <- as.data.frame(imputePCA(X, ncp = 4, scale = TRUE)$completeObs)
+X_imp <- na.roughfix(X)
+
 
 
 colSums(is.na(X_imp))   # 0 partout
@@ -105,7 +107,7 @@ s.class(pca$li, fac = grp, xax = 1, yax = 2, col = cols,
 traits <- c("OFL", "RPH", "seed_mass", "LeafArea", "SLA", "LDMC", "LNC", "LPC")
 
 # Imputation des traits uniquement
-X_traits <- as.data.frame(imputePCA(d_log[, traits], ncp = 4, scale = TRUE)$completeObs)
+X_traits <- na.roughfix(d_log[, traits])#imputation par la médiane car corrélation faible
 colSums(is.na(X_traits))   # 0 partout
 
 # Données du modèle : traits centrés-réduits + réponse
@@ -123,9 +125,22 @@ par(mfrow = c(2, 2)); plot(best); par(mfrow = c(1, 1))
 
 
 
+#Modèle avec les imputations exclu (enlever les 5 lignes)
+sp_exclu <- c("Brachypodium_pinnatum", "Festuca_rubra", "Geranium_dissectum",
+              "Trifolium_campestre", "Trifolium_repens")
+# Jeu de données sans les espèces à NA (aucune imputation)
+keep <- !(d_log$SpeciesName %in% sp_exclu) & complete.cases(d_log[, traits])
+sum(keep)    # nombre d'espèces conservées
 
+dat2 <- data.frame(PGR = d_log$PopGrowthRate[keep],
+                   scale(d_log[keep, traits]))
 
+full2 <- glm(PGR ~ ., data = dat2, family = gaussian)
+best2 <- stepAIC(full2, direction = "both")
+summary(best2)
+#On peut garder le modèle avec les valeurs imputés pour OFL l'effet n'est pas dépendant de ça
 
+#Figure modèle complet
 ci <- confint.default(full)
 coefs <- data.frame(
   trait = rownames(ci),
@@ -145,3 +160,48 @@ ggplot(coefs, aes(x = est, y = reorder(trait, est), colour = statut)) +
        y = NULL, colour = NULL) +
   theme_minimal(base_size = 13) +
   theme(legend.position = "bottom")
+####
+
+
+# 2. PGR en fonction de chaque trait retenu
+long <- dat %>%
+  mutate(group = factor(d_log$species_group,
+                        levels = c("decreaser", "stable", "increaser"))) %>%
+  pivot_longer(c(OFL, LDMC, LPC), names_to = "trait", values_to = "value")
+
+ggplot(long, aes(x = value, y = PGR)) +
+  geom_hline(yintercept = 1, linetype = "dashed", colour = "grey60") +
+  geom_point(aes(colour = group), size = 2.2, alpha = 0.85) +
+  geom_smooth(method = "lm", colour = "black", fill = "grey80") +
+  scale_colour_manual(values = c(decreaser = "blue", stable = "grey60", increaser = "red")) +
+  facet_wrap(~ trait, scales = "free_x") +
+  labs(x = "Valeur du trait (centrée-réduite)", y = "PopGrowthRate", colour = NULL) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "bottom")
+
+
+#####Deuxième question
+table(d$BotanicalFamily)
+#approché famille et genre
+
+#lambda de pagel, variation des traits au sein de la phylogenie sur le taux de croissance
+#de la population
+
+#install.packages("ape")
+#install.packages("phytools")
+
+library(ape); library(phytools)
+
+d$Genus <- factor(sub("_.*", "", d$SpeciesName))
+d$BotanicalFamily <- factor(d$BotanicalFamily)
+d$SpeciesName <- factor(d$SpeciesName)
+
+tree <- as.phylo(~ BotanicalFamily/Genus/SpeciesName, data = d)
+tree <- compute.brlen(tree, method = "Grafen")   # longueurs de branches arbitraires
+tree
+plot(tree, cex = 0.6)
+
+####
+
+
+
