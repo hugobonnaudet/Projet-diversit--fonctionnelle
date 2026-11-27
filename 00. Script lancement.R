@@ -205,3 +205,77 @@ plot(tree, cex = 0.6)
 
 
 
+
+#########FAIT Solenn 27.11.2026
+
+#répartition des espèces dans les familles
+table(d$BotanicalFamily) 
+#on a 4 familles avec 1 seule sp 
+#Boraginaceae     
+#Plantaginaceae          
+#Scrophulariaceae --> deviendra potentiellement Plantaginaceae 
+#Cistaceae       
+
+
+#répartition des espèces dans les différents types de cycles
+table(d$LifeCycle)
+#on a 18 annuelles et 35 pérennes 
+
+#répartition des espèces dans les formes de vie 
+table(d$LifeForm)
+#on a une seule Géophyte 
+# c'est Ornithogalum_kochii   -->    Liliaceae --> dames de 11h 
+
+croissantes=subset(d, species_group=="increaser") 
+décroissantes=subset(d, species_group=="decreaser")
+stables=subset(d, species_group=="stable")
+
+#dans les groupes croissants, comment ça se réparti ? 
+table(croissantes$BotanicalFamily)
+
+table(croissantes$LifeCycle) #on a 14 annuelles et 10 perennes
+table(croissantes$LifeForm) # on a la géophytes, des hemicryptophyres et des therophytes 
+#donc avec l'augmentation de la perturbation et la baisse du stress on perd : 
+# les Chamaephyte 
+
+
+# dans les groupes décroissants on : 
+table(décroissantes$BotanicalFamily)
+table(décroissantes$LifeCycle) # y a que des pérennes qui ont un taux de croissance négatif avec l'augmentation de la perturbation
+table(décroissantes$LifeForm)
+# les Chamaephyte et Hemicryptophyte sont décroissantes --> c'est logique 
+
+
+#dans les espèces stables on a : 
+table(stables$BotanicalFamily)
+table(stables$LifeCycle)
+table(stables$LifeForm)
+
+
+#################################
+##graphes 
+par(mar = c(5, 4, 4, 2))   # laisse de la place en bas pour les noms
+
+barplot(table(d$LifeCycle, d$species_group), beside = TRUE, legend = TRUE,
+        names.arg = c("Decrease", "Increase", "Stable"),
+        main = "Cycles de vie par groupe", ylab = "Nombre d'espèces")
+barplot(table(d$LifeForm, d$species_group), beside = TRUE, legend = TRUE,
+        names.arg = c("Decrease", "Increase", "Stable"),
+        main = "Formes de vie par groupe")
+
+# Familles d'un groupe 
+barplot(table(croissantes$BotanicalFamily), las = 2, main = "Familles - increasers")
+barplot(table(décroissantes$BotanicalFamily), las = 2, main = "Familles - increasers")
+barplot(table(stables$BotanicalFamily), las = 2, main = "Familles - increasers")
+
+
+install.packages("devtools")   # si tu ne l'as pas déjà
+devtools::install_github("jinyizju/V.PhyloMaker2")
+library(V.PhyloMaker2)
+#### A CONTINUER
+sp_list <- data.frame(species = c("", "", ""),
+                      genus   = c("", "", ""),
+                      family  = c("", "", ""))
+res  <- phylo.maker(sp.list = sp_list, tree = GBOTB.extended.TPL, scenarios = "S3")
+tree <- res$scenario.3
+
