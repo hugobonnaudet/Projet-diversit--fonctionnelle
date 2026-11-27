@@ -5,3 +5,224 @@
 #' essayer de trouver les traits fonctionnels meilleurs prédictifs de la réponse (ici taux de croiss)
 #' à l'intensification de la gestion = fertilisation X herbivorie / pâturage 
 #' 
+library(openxlsx)
+library(ade4)
+library(missMDA)
+library(MASS)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+d <- read.xlsx("data_S2.xlsx", sheet = 1)
+str(d)
+head(d)
+colSums(is.na(d)) # 2NA seed mass, 5 pour OFL, 1LPC
+
+d[is.na(d$seed_mass), "SpeciesName"] # Les espèces pour lesquelles il manque une valeur de seed mass
+d[is.na(d$LPC), "SpeciesName"] # Les espèces pour lesquelles il manque une valeur LPC
+d[is.na(d$OFL), "SpeciesName"] # Les espèces pour lesquelles il manque une valeur OFL
+summary(d$OFL)
+
+#d$OFL <- NULL # Retiré la colonne OFL 
+#Essaie avec une méthode d'imputation des données ImputePCA
+
+
+
+#A partir de valeur trouvé dans la biblio :
+d$seed_mass[d$SpeciesName == "Geranium_dissectum"] <- 2.61 #Geranium dissectum = 2.61 mg
+d$seed_mass[d$SpeciesName == "Festuca_rubra"]      <- 1.06 #Festuca rubra = 1.06 mg
+# Pour la valeur de LPC de Helictochloa bromoides, aucune info dans la biblio
+#soit on retire la ligne, soit on lui attribue la moyenne
+
+table(d$species_group)
+
+#Regardons les distributions corrélation entre variable
+num_vars <- c("OFL","PopGrowthRate", "RPH", "seed_mass", "LeafArea", "SLA", "LDMC", "LNC", "LPC")
+cor(d[, num_vars], use = "pairwise.complete.obs")      # matrice de Pearson
+
+
+par(mfrow = c(3, 4))
+for (v in num_vars) {
+  hist(d[[v]], main = v, xlab = "", col = "grey80", border = "white")
+}
+par(mfrow = c(1, 1))
+
+
+#Necessite de log RPH, seed mass et leaf area à cause de l'asymétrie
+d_log <- d
+d_log[c("seed_mass", "LeafArea", "RPH")] <- log10(d[c("seed_mass", "LeafArea", "RPH")])
+par(mfrow = c(3, 4))
+for (v in num_vars) hist(d_log[[v]], main = v, xlab = "", col = "grey80", border = "white")
+par(mfrow = c(1, 1))
+
+
+# Imputation du NA de LPC avec imputePCA
+X     <- d_log[, num_vars]
+X_imp <- as.data.frame(imputePCA(X, ncp = 4, scale = TRUE)$completeObs)
+
+
+colSums(is.na(X_imp))   # 0 partout
+
+# PCA sur les données log-transformées et imputées
+pca <- dudi.pca(X_imp,
+                scale = TRUE, #centrée reduire
+                scannf = FALSE,
+                nf = 4)# on garde 4 dimensions
+# Variance expliquée par axe
+round(100 * pca$eig / sum(pca$eig), 1)
+barplot(pca$eig, main = "Valeurs propres")   # éboulis
+
+# Cercle de corrélation (axes 1 et 2)
+s.corcircle(pca$co, xax = 1, yax = 2)
+
+# Contributions des variables aux axes
+inertia.dudi(pca, col.inertia = TRUE)$col.abs
+
+grp <- factor(d_log$species_group)
+levels(grp)   # vérifie l'ordre : decreaser, increaser, stable
+
+grp  <- factor(d_log$species_group, levels = c("decreaser", "stable", "increaser"))
+cols <- c("blue", "grey60", "red")
+pct  <- round(100 * pca$eig / sum(pca$eig), 1)
+
+par(mfrow = c(1, 2), mar = c(1, 1, 2, 1))
+
+# Cercle de corrélation
+s.corcircle(pca$co, xax = 1, yax = 2, clabel = 1,
+            sub = paste0("Variables (", pct[1], "% + ", pct[2], "%)"), csub = 1.2)
+
+
+
+
+# Individus par groupe, sans traits vers les centroïdes, ellipses légères
+s.class(pca$li, fac = grp, xax = 1, yax = 2, col = cols,
+        cstar = 0, cellipse = 1.5, clabel = 1, cpoint = 1.5,
+        grid = FALSE, addaxes = TRUE,
+        sub = "Espèces", csub = 1.2)
+
+#c'est pour du visuel, mais à partir de là on va créer
+#probablement un GLM pour prédire le PopGrowth avec une selection de variable
+#via AIC
+
+
+#####Partie question 1 : construction modèle GLM
+
+# Les vecteur avec les 8 traits explicatifs, sans la variable réponse
+traits <- c("OFL", "RPH", "seed_mass", "LeafArea", "SLA", "LDMC", "LNC", "LPC")
+
+# Imputation des traits uniquement
+X_traits <- as.data.frame(imputePCA(d_log[, traits], ncp = 4, scale = TRUE)$completeObs)
+colSums(is.na(X_traits))   # 0 partout
+
+# Données du modèle : traits centrés-réduits + réponse
+dat <- data.frame(PGR = d_log$PopGrowthRate, scale(X_traits))
+
+# Modèle complet et colinéarité
+full <- glm(PGR ~ ., data = dat, family = gaussian)
+
+# Sélection par AIC
+best <- stepAIC(full, direction = "both")
+summary(best)
+
+# Diagnostics
+par(mfrow = c(2, 2)); plot(best); par(mfrow = c(1, 1))
+
+
+
+
+
+
+ci <- confint.default(full)
+coefs <- data.frame(
+  trait = rownames(ci),
+  est   = coef(full),
+  low   = ci[, 1],
+  high  = ci[, 2]
+) %>%
+  filter(trait != "(Intercept)") %>%
+  mutate(statut = factor(ifelse(trait %in% names(coef(best)), "retenu (AIC)", "écarté"),
+                         levels = c("retenu (AIC)", "écarté")))
+
+ggplot(coefs, aes(x = est, y = reorder(trait, est), colour = statut)) +
+  geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") +
+  geom_pointrange(aes(xmin = low, xmax = high), size = 0.8) +
+  scale_colour_manual(values = c("retenu (AIC)" = "black", "écarté" = "grey75")) +
+  labs(x = "Effet sur PopGrowthRate (par écart-type du trait), modèle complet",
+       y = NULL, colour = NULL) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "bottom")
+
+
+
+
+#########FAIT Solenn 27.11.2026
+
+#répartition des espèces dans les familles
+table(d$BotanicalFamily) 
+#on a 4 familles avec 1 seule sp 
+#Boraginaceae     
+#Plantaginaceae          
+#Scrophulariaceae --> deviendra potentiellement Plantaginaceae 
+#Cistaceae       
+
+
+#répartition des espèces dans les différents types de cycles
+table(d$LifeCycle)
+#on a 18 annuelles et 35 pérennes 
+
+#répartition des espèces dans les formes de vie 
+table(d$LifeForm)
+#on a une seule Géophyte 
+# c'est Ornithogalum_kochii   -->    Liliaceae --> dames de 11h 
+
+croissantes=subset(d, species_group=="increaser") 
+décroissantes=subset(d, species_group=="decreaser")
+stables=subset(d, species_group=="stable")
+
+#dans les groupes croissants, comment ça se réparti ? 
+table(croissantes$BotanicalFamily)
+
+table(croissantes$LifeCycle) #on a 14 annuelles et 10 perennes
+table(croissantes$LifeForm) # on a la géophytes, des hemicryptophyres et des therophytes 
+#donc avec l'augmentation de la perturbation et la baisse du stress on perd : 
+# les Chamaephyte 
+
+
+# dans les groupes décroissants on : 
+table(décroissantes$BotanicalFamily)
+table(décroissantes$LifeCycle) # y a que des pérennes qui ont un taux de croissance négatif avec l'augmentation de la perturbation
+table(décroissantes$LifeForm)
+# les Chamaephyte et Hemicryptophyte sont décroissantes --> c'est logique 
+
+
+#dans les espèces stables on a : 
+table(stables$BotanicalFamily)
+table(stables$LifeCycle)
+table(stables$LifeForm)
+
+
+#################################
+##graphes 
+par(mar = c(5, 4, 4, 2))   # laisse de la place en bas pour les noms
+
+barplot(table(d$LifeCycle, d$species_group), beside = TRUE, legend = TRUE,
+        names.arg = c("Decrease", "Increase", "Stable"),
+        main = "Cycles de vie par groupe", ylab = "Nombre d'espèces")
+barplot(table(d$LifeForm, d$species_group), beside = TRUE, legend = TRUE,
+        names.arg = c("Decrease", "Increase", "Stable"),
+        main = "Formes de vie par groupe")
+
+# Familles d'un groupe 
+barplot(table(croissantes$BotanicalFamily), las = 2, main = "Familles - increasers")
+barplot(table(décroissantes$BotanicalFamily), las = 2, main = "Familles - increasers")
+barplot(table(stables$BotanicalFamily), las = 2, main = "Familles - increasers")
+
+
+install.packages("devtools")   # si tu ne l'as pas déjà
+devtools::install_github("jinyizju/V.PhyloMaker2")
+library(V.PhyloMaker2)
+#### A CONTINUER
+sp_list <- data.frame(species = c("", "", ""),
+                      genus   = c("", "", ""),
+                      family  = c("", "", ""))
+res  <- phylo.maker(sp.list = sp_list, tree = GBOTB.extended.TPL, scenarios = "S3")
+tree <- res$scenario.3
