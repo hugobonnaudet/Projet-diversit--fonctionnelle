@@ -1,19 +1,24 @@
 library(openxlsx)
 library(ade4)
+library(missMDA)
+library(MASS)
 
 setwd("../Projet-diversité-fonctionnelle/data")
 getwd()
 d <- read.xlsx("data_S2.xlsx", sheet = 1)
 str(d)
-
+head(d)
 colSums(is.na(d)) # 2NA seed mass, 5 pour OFL, 1LPC
 
-d[is.na(d$seed_mass), "SpeciesName"] # species missing seed_mass
-d[is.na(d$LPC), "SpeciesName"] # 
-d[is.na(d$OFL), "SpeciesName"] # species missing seed_mass
+d[is.na(d$seed_mass), "SpeciesName"] # Les espèces pour lesquelles il manque une valeur de seed mass
+d[is.na(d$LPC), "SpeciesName"] # Les espèces pour lesquelles il manque une valeur LPC
+d[is.na(d$OFL), "SpeciesName"] # Les espèces pour lesquelles il manque une valeur OFL
 summary(d$OFL)
 
-d$OFL <- NULL # Retiring OFL column
+#d$OFL <- NULL # Retiré la colonne OFL 
+#Essaie avec une méthode d'imputation des données ImputePCA
+
+
 
 #A partir de valeur trouvé dans la biblio :
 d$seed_mass[d$SpeciesName == "Geranium_dissectum"] <- 2.61 #Geranium dissectum = 2.61 mg
@@ -21,31 +26,39 @@ d$seed_mass[d$SpeciesName == "Festuca_rubra"]      <- 1.06 #Festuca rubra = 1.06
 # Pour la valeur de LPC de Helictochloa bromoides, aucune info dans la biblio
 #soit on retire la ligne, soit on lui attribue la moyenne
 
+table(d$species_group)
+
 #Regardons les distributions corrélation entre variable
-num_vars <- c("PopGrowthRate", "RPH", "seed_mass", "LeafArea", "SLA", "LDMC", "LNC", "LPC")
+num_vars <- c("OFL","PopGrowthRate", "RPH", "seed_mass", "LeafArea", "SLA", "LDMC", "LNC", "LPC")
 cor(d[, num_vars], use = "pairwise.complete.obs")      # matrice de Pearson
 
 
-par(mfrow = c(2, 4))
+par(mfrow = c(3, 4))
 for (v in num_vars) {
   hist(d[[v]], main = v, xlab = "", col = "grey80", border = "white")
 }
+par(mfrow = c(1, 1))
 
 
 #Necessite de log RPH, seed mass et leaf area à cause de l'asymétrie
 d_log <- d
 d_log[c("seed_mass", "LeafArea", "RPH")] <- log10(d[c("seed_mass", "LeafArea", "RPH")])
+par(mfrow = c(3, 4))
 for (v in num_vars) hist(d_log[[v]], main = v, xlab = "", col = "grey80", border = "white")
 par(mfrow = c(1, 1))
 
 
-#PCA pour visualiser les données
-ok  <- complete.cases(d_log[, num_vars]) # retire la ligne avec le NA dans LPC
+# Imputation du NA de LPC avec imputePCA
+X     <- d_log[, num_vars]
+X_imp <- as.data.frame(imputePCA(X, ncp = 4, scale = TRUE)$completeObs)
 
-# PCA sur les données log-transformées
-pca <- dudi.pca(d_log[ok, num_vars], 
+
+colSums(is.na(X_imp))   # 0 partout
+
+# PCA sur les données log-transformées et imputées
+pca <- dudi.pca(X_imp,
                 scale = TRUE, #centrée reduire
-                scannf = FALSE, 
+                scannf = FALSE,
                 nf = 4)# on garde 4 dimensions
 # Variance expliquée par axe
 round(100 * pca$eig / sum(pca$eig), 1)
@@ -57,10 +70,10 @@ s.corcircle(pca$co, xax = 1, yax = 2)
 # Contributions des variables aux axes
 inertia.dudi(pca, col.inertia = TRUE)$col.abs
 
-grp <- factor(d_log$species_group[ok])
+grp <- factor(d_log$species_group)
 levels(grp)   # vérifie l'ordre : decreaser, increaser, stable
 
-grp  <- factor(d_log$species_group[ok], levels = c("decreaser", "stable", "increaser"))
+grp  <- factor(d_log$species_group, levels = c("decreaser", "stable", "increaser"))
 cols <- c("blue", "grey60", "red")
 pct  <- round(100 * pca$eig / sum(pca$eig), 1)
 
@@ -69,6 +82,9 @@ par(mfrow = c(1, 2), mar = c(1, 1, 2, 1))
 # Cercle de corrélation
 s.corcircle(pca$co, xax = 1, yax = 2, clabel = 1,
             sub = paste0("Variables (", pct[1], "% + ", pct[2], "%)"), csub = 1.2)
+
+
+
 
 # Individus par groupe, sans traits vers les centroïdes, ellipses légères
 s.class(pca$li, fac = grp, xax = 1, yax = 2, col = cols,
@@ -80,3 +96,25 @@ s.class(pca$li, fac = grp, xax = 1, yax = 2, col = cols,
 #probablement un GLM pour prédire le PopGrowth avec une selection de variable
 #via AIC
 
+
+#####Partie question 1 : construction modèle GLM
+
+# Les vecteur avec les 8 traits explicatifs, sans la variable réponse
+traits <- c("OFL", "RPH", "seed_mass", "LeafArea", "SLA", "LDMC", "LNC", "LPC")
+
+# Imputation des traits uniquement
+X_traits <- as.data.frame(imputePCA(d_log[, traits], ncp = 4, scale = TRUE)$completeObs)
+colSums(is.na(X_traits))   # 0 partout
+
+# Données du modèle : traits centrés-réduits + réponse
+dat <- data.frame(PGR = d_log$PopGrowthRate, scale(X_traits))
+
+# Modèle complet et colinéarité
+full <- glm(PGR ~ ., data = dat, family = gaussian)
+
+# Sélection par AIC
+best <- stepAIC(full, direction = "both")
+summary(best)
+
+# Diagnostics
+par(mfrow = c(2, 2)); plot(best); par(mfrow = c(1, 1))
