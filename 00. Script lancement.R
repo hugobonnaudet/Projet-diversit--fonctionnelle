@@ -2,7 +2,9 @@ library(openxlsx)
 library(ade4)
 library(missMDA)
 library(MASS)
-
+library(ggplot2)
+library(dplyr)
+library(tidyr)
 setwd("../Projet-diversité-fonctionnelle/data")
 getwd()
 d <- read.xlsx("data_S2.xlsx", sheet = 1)
@@ -118,3 +120,28 @@ summary(best)
 
 # Diagnostics
 par(mfrow = c(2, 2)); plot(best); par(mfrow = c(1, 1))
+
+
+
+
+
+
+ci <- confint.default(full)
+coefs <- data.frame(
+  trait = rownames(ci),
+  est   = coef(full),
+  low   = ci[, 1],
+  high  = ci[, 2]
+) %>%
+  filter(trait != "(Intercept)") %>%
+  mutate(statut = factor(ifelse(trait %in% names(coef(best)), "retenu (AIC)", "écarté"),
+                         levels = c("retenu (AIC)", "écarté")))
+
+ggplot(coefs, aes(x = est, y = reorder(trait, est), colour = statut)) +
+  geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") +
+  geom_pointrange(aes(xmin = low, xmax = high), size = 0.8) +
+  scale_colour_manual(values = c("retenu (AIC)" = "black", "écarté" = "grey75")) +
+  labs(x = "Effet sur PopGrowthRate (par écart-type du trait), modèle complet",
+       y = NULL, colour = NULL) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "bottom")
