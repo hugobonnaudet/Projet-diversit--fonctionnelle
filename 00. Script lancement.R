@@ -39,8 +39,8 @@ for (v in num_vars) hist(d_log[[v]], main = v, xlab = "", col = "grey80", border
 par(mfrow = c(1, 1))
 
 
-
-ok  <- complete.cases(d_log[, num_vars]) # retire la ligne avec
+#PCA pour visualiser les données
+ok  <- complete.cases(d_log[, num_vars]) # retire la ligne avec le NA dans LPC
 
 # PCA sur les données log-transformées
 pca <- dudi.pca(d_log[ok, num_vars], 
