@@ -6,7 +6,7 @@ library(ggplot2)
 library(dplyr)
 library(tidyr)
 
-setwd("../Projet-diversité-fonctionnelle/data")
+setwd("../Projet-diversit--fonctionnelle/data")
 getwd()
 d <- read.xlsx("data_S2.xlsx", sheet = 1)
 str(d)
@@ -269,13 +269,97 @@ barplot(table(décroissantes$BotanicalFamily), las = 2, main = "Familles - incre
 barplot(table(stables$BotanicalFamily), las = 2, main = "Familles - increasers")
 
 
-install.packages("devtools")   # si tu ne l'as pas déjà
-devtools::install_github("jinyizju/V.PhyloMaker2")
+
+
+
+# Ordre des groupes : decreaser, stable, increaser
+ord  <- c("decreaser", "stable", "increaser")
+cols <- c("blue", "grey60", "red")
+
+# 1. Dans chaque groupe de réponse : proportion d'annuelles et de pérennes
+tab_cycle <- table(d$LifeCycle, d$species_group)[, ord]
+prop_cycle <- prop.table(tab_cycle, margin = 2)          # chaque colonne somme à 1
+
+barplot(prop_cycle,
+        col = c("gold", "darkgreen"),
+        ylim = c(0, 1.2),
+        names.arg = paste0(ord, "\n(n = ", colSums(tab_cycle), ")"),
+        ylab = "Proportion d'espèces",
+        main = "Cycle de vie dans chaque groupe",
+        legend.text = rownames(prop_cycle),
+        args.legend = list(x = "top", horiz = TRUE, bty = "n"))
+
+
+
+
+#install.packages("devtools")   # si tu ne l'as pas déjà
+#devtools::install_github("jinyizju/V.PhyloMaker2")
 library(V.PhyloMaker2)
 #### A CONTINUER
-sp_list <- data.frame(species = c("", "", ""),
-                      genus   = c("", "", ""),
-                      family  = c("", "", ""))
-res  <- phylo.maker(sp.list = sp_list, tree = GBOTB.extended.TPL, scenarios = "S3")
-tree <- res$scenario.3
 
+sp_list <- data.frame(species = as.character(d$SpeciesName),   # SpeciesName est devenu un facteur plus haut
+                      genus   = as.character(d$Genus),
+                      family  = as.character(d$BotanicalFamily))
+
+res <- phylo.maker(sp.list = sp_list,
+                   tree = GBOTB.extended.TPL,
+                   nodes = nodes.info.1.TPL,
+                   scenarios = "S3")
+tree_phy <- res$scenario.3
+plot(tree_phy)
+
+
+
+
+#if (!require("BiocManager")) install.packages("BiocManager")
+#BiocManager::install("ggtree") #attention ça peut prendre du temps
+library(ggtree); library(ggplot2); library(ape)
+
+# Familles et groupes de réponse pour chaque espèce de l'arbre
+fam <- setNames(as.character(d$BotanicalFamily), as.character(d$SpeciesName))[tree_phy$tip.label]
+
+tip_data <- data.frame(
+  label = tree_phy$tip.label,
+  group = factor(d_log$species_group[match(tree_phy$tip.label, d_log$SpeciesName)],
+                 levels = c("decreaser", "stable", "increaser"))
+)
+
+# Clades à surligner : familles d'au moins 3 espèces
+big <- names(table(fam))[table(fam) >= 3]
+hl  <- data.frame(
+  node   = sapply(big, function(f) getMRCA(tree_phy, names(fam)[fam == f])),
+  family = big
+)
+
+ggtree(tree_phy) %<+% tip_data +
+  geom_hilight(data = hl, aes(node = node, fill = family), alpha = 0.3) +
+  geom_tiplab(aes(colour = group), size = 3) +
+  scale_colour_manual(values = c(decreaser = "blue", stable = "grey50", increaser = "red")) +
+  scale_fill_brewer(palette = "Set2") +
+  hexpand(0.35) +                              # laisse la place aux noms
+  labs(colour = "Réponse", fill = "Famille") +
+  theme(legend.position = "left")
+
+
+
+
+library(phytools)
+
+pgr <- setNames(d_log$PopGrowthRate, d_log$SpeciesName)[tree_phy$tip.label]
+phylosig(tree_phy, pgr, method = "lambda", test = TRUE)
+
+
+
+traits_sig <- c("OFL", "LDMC", "LPC")      # ou `traits` pour tous les traits
+
+res_sig <- t(sapply(traits_sig, function(v) {
+  x  <- setNames(d_log[[v]], d_log$SpeciesName)
+  x  <- x[!is.na(x)]
+  tr <- keep.tip(tree_phy, names(x))
+  x  <- x[tr$tip.label]
+  l  <- phylosig(tr, x, method = "lambda", test = TRUE)
+  k  <- phylosig(tr, x, method = "K", test = TRUE, nsim = 1000)
+  c(n = length(x), lambda = l$lambda, p_lambda = l$P, K = k$K, p_K = k$P)
+}))
+
+round(res_sig, 3)
