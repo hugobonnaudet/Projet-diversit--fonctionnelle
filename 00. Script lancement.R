@@ -36,7 +36,7 @@ num_vars <- c("OFL","PopGrowthRate", "RPH", "seed_mass", "LeafArea", "SLA", "LDM
 cor(d[, num_vars], use = "pairwise.complete.obs")      # matrice de Pearson
 
 
-par(mfrow = c(3, 4))
+par(mfrow = c(3, 3))
 for (v in num_vars) {
   hist(d[[v]], main = v, xlab = "", col = "grey80", border = "white")
 }
@@ -46,7 +46,7 @@ par(mfrow = c(1, 1))
 #Necessite de log RPH, seed mass et leaf area à cause de l'asymétrie
 d_log <- d
 d_log[c("seed_mass", "LeafArea", "RPH")] <- log10(d[c("seed_mass", "LeafArea", "RPH")])
-par(mfrow = c(3, 4))
+par(mfrow = c(3, 3))
 for (v in num_vars) hist(d_log[[v]], main = v, xlab = "", col = "grey80", border = "white")
 par(mfrow = c(1, 1))
 
@@ -181,25 +181,11 @@ ggplot(long, aes(x = value, y = PGR)) +
 
 
 #####Deuxième question
-table(d$BotanicalFamily)
 #approché famille et genre
 
 #lambda de pagel, variation des traits au sein de la phylogenie sur le taux de croissance
 #de la population
 
-#install.packages("ape")
-#install.packages("phytools")
-
-library(ape); library(phytools)
-
-d$Genus <- factor(sub("_.*", "", d$SpeciesName))
-d$BotanicalFamily <- factor(d$BotanicalFamily)
-d$SpeciesName <- factor(d$SpeciesName)
-
-tree <- as.phylo(~ BotanicalFamily/Genus/SpeciesName, data = d)
-tree <- compute.brlen(tree, method = "Grafen")   # longueurs de branches arbitraires
-tree
-plot(tree, cex = 0.6)
 
 ####
 
@@ -290,12 +276,26 @@ barplot(prop_cycle,
         args.legend = list(x = "top", horiz = TRUE, bty = "n"))
 
 
+ord  <- c("decreaser", "stable", "increaser")
+cols <- c("blue", "grey60", "red")
 
+tab_fam <- table(d$species_group, d$BotanicalFamily)[ord, ]
+tab_fam <- tab_fam[, order(colSums(tab_fam), decreasing = TRUE)]   # familles les plus riches d'abord
+
+par(mar = c(9, 4, 3, 1))
+barplot(tab_fam, col = cols, las = 2,
+        ylab = "Nombre d'espèces", main = "Groupes de réponse par famille",
+        legend.text = ord, args.legend = list(x = "topright", bty = "n"))
 
 #install.packages("devtools")   # si tu ne l'as pas déjà
 #devtools::install_github("jinyizju/V.PhyloMaker2")
 library(V.PhyloMaker2)
 #### A CONTINUER
+
+#install.packages("ape")
+#install.packages("phytools")
+
+library(ape); library(phytools)
 
 sp_list <- data.frame(species = as.character(d$SpeciesName),   # SpeciesName est devenu un facteur plus haut
                       genus   = as.character(d$Genus),
@@ -350,7 +350,7 @@ phylosig(tree_phy, pgr, method = "lambda", test = TRUE)
 
 
 
-traits_sig <- c("OFL", "LDMC", "LPC")      # ou `traits` pour tous les traits
+traits_sig <- c("OFL", "LDMC", "LPC","SLA","seed_mass","LeafArea","LNC", "RPH")      # ou `traits` pour tous les traits
 
 res_sig <- t(sapply(traits_sig, function(v) {
   x  <- setNames(d_log[[v]], d_log$SpeciesName)
