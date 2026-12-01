@@ -6,7 +6,7 @@ library(ggplot2)
 library(dplyr)
 library(tidyr)
 
-setwd("../Projet-diversité-fonctionnelle/data")
+setwd("../Projet-diversit--fonctionnelle/data")
 getwd()
 d <- read.xlsx("data_S2.xlsx", sheet = 1)
 str(d)
@@ -96,6 +96,7 @@ s.class(pca$li, fac = grp, xax = 1, yax = 2, col = cols,
         grid = FALSE, addaxes = TRUE,
         sub = "Espèces", csub = 1.2)
 
+
 #c'est pour du visuel, mais à partir de là on va créer
 #probablement un GLM pour prédire le PopGrowth avec une selection de variable
 #via AIC
@@ -119,6 +120,13 @@ full <- glm(PGR ~ ., data = dat, family = gaussian)
 # Sélection par AIC
 best <- stepAIC(full, direction = "both")
 summary(best)
+
+
+# Équivalent avec lm, plus le R² ajusté
+m_lm <- lm(PGR ~ OFL + LDMC + LPC, data = dat)
+summary(m_lm)
+summary(m_lm)$r.squared
+summary(m_lm)$adj.r.squared
 
 # Diagnostics
 par(mfrow = c(2, 2)); plot(best); par(mfrow = c(1, 1))
@@ -147,14 +155,14 @@ coefs <- data.frame(
   high  = ci[, 2]
 ) %>%
   filter(trait != "(Intercept)") %>%
-  mutate(statut = factor(ifelse(trait %in% names(coef(best)), "retenu (AIC)", "écarté"),
-                         levels = c("retenu (AIC)", "écarté")))
+  mutate(statut = factor(ifelse(trait %in% names(coef(best)), "selected", "dropped"),
+                         levels = c("selected", "dropped")))
 
 ggplot(coefs, aes(x = est, y = reorder(trait, est), colour = statut)) +
   geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") +
   geom_pointrange(aes(xmin = low, xmax = high), size = 0.8) +
-  scale_colour_manual(values = c("retenu (AIC)" = "black", "écarté" = "grey75")) +
-  labs(x = "Effet sur PopGrowthRate (par écart-type du trait), modèle complet",
+  scale_colour_manual(values = c("selected" = "black", "dropped" = "grey75")) +
+  labs(x = "Change on population growth rate (λ), full model",
        y = NULL, colour = NULL) +
   theme_minimal(base_size = 13) +
   theme(legend.position = "bottom")
@@ -176,6 +184,7 @@ ggplot(long, aes(x = value, y = PGR)) +
   labs(x = "Valeur du trait (centrée-réduite)", y = "PopGrowthRate", colour = NULL) +
   theme_minimal(base_size = 13) +
   theme(legend.position = "bottom")
+
 
 
 #####Deuxième question
@@ -262,7 +271,7 @@ prop_cycle <- prop.table(tab_cycle, margin = 2)          # chaque colonne somme 
 
 barplot(prop_cycle,
         col = c( "lightgreen","lightyellow"),
-        ylim = c(0, 1.2),
+        ylim = c(0, 1),
         names.arg = paste0(ord, "\n(n = ", colSums(tab_cycle), ")"),
         ylab = "Proportion d'espèces",
         main = "Cycle de vie dans chaque groupe",
@@ -338,7 +347,7 @@ ggtree(tree_phy) %<+% tip_data +
   scale_colour_manual(values = c(decreaser = "blue", stable = "grey50", increaser = "red")) +
   scale_fill_brewer(palette = "Set2") +
   hexpand(0.35) +                              # laisse la place aux noms
-  labs(colour = "Réponse", fill = "Famille") +
+  labs(colour = "Population trend (Lambda)", fill = "Family") +
   theme(legend.position = "left")
 
 
