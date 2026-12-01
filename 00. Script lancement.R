@@ -6,7 +6,7 @@ library(ggplot2)
 library(dplyr)
 library(tidyr)
 
-setwd("../Projet-diversit--fonctionnelle/data")
+setwd("../Projet-diversité-fonctionnelle/data")
 getwd()
 d <- read.xlsx("data_S2.xlsx", sheet = 1)
 str(d)
@@ -267,14 +267,17 @@ tab_cycle <- table(d$LifeCycle, d$species_group)[, ord]
 prop_cycle <- prop.table(tab_cycle, margin = 2)          # chaque colonne somme à 1
 
 barplot(prop_cycle,
-        col = c("gold", "darkgreen"),
+        col = c( "lightgreen","lightyellow"),
         ylim = c(0, 1.2),
         names.arg = paste0(ord, "\n(n = ", colSums(tab_cycle), ")"),
         ylab = "Proportion d'espèces",
         main = "Cycle de vie dans chaque groupe",
         legend.text = rownames(prop_cycle),
         args.legend = list(x = "top", horiz = TRUE, bty = "n"))
-
+# Test d'indépendance entre cycle de vie et groupe de réponse
+chi <- chisq.test(tab_cycle)
+chi
+chi$expected          # effectifs attendus
 
 ord  <- c("decreaser", "stable", "increaser")
 cols <- c("blue", "grey60", "red")
@@ -288,7 +291,7 @@ barplot(tab_fam, col = cols, las = 2,
         legend.text = ord, args.legend = list(x = "topright", bty = "n"))
 
 #install.packages("devtools")   # si tu ne l'as pas déjà
-#devtools::install_github("jinyizju/V.PhyloMaker2")
+#remotes::install_url("https://github.com/jinyizju/V.PhyloMaker2/archive/refs/heads/master.zip")
 library(V.PhyloMaker2)
 #### A CONTINUER
 
@@ -297,9 +300,13 @@ library(V.PhyloMaker2)
 
 library(ape); library(phytools)
 
-sp_list <- data.frame(species = as.character(d$SpeciesName),   # SpeciesName est devenu un facteur plus haut
-                      genus   = as.character(d$Genus),
-                      family  = as.character(d$BotanicalFamily))
+sp_list <- data.frame(
+  species = gsub(" ", "_", trimws(as.character(d$SpeciesName))),
+  genus   = sub("[ _].*", "", trimws(as.character(d$SpeciesName))),
+  family  = as.character(d$BotanicalFamily),
+  stringsAsFactors = FALSE
+)
+head(sp_list)
 
 res <- phylo.maker(sp.list = sp_list,
                    tree = GBOTB.extended.TPL,
@@ -363,3 +370,17 @@ res_sig <- t(sapply(traits_sig, function(v) {
 }))
 
 round(res_sig, 3)
+
+
+#install.packages("phylolm")
+library(phylolm)
+dat_p <- dat
+rownames(dat_p) <- d_log$SpeciesName
+dat_p <- dat_p[tree_phy$tip.label, ]           # remet les lignes dans l'ordre de l'arbre
+
+all(rownames(dat_p) == tree_phy$tip.label)     # doit maintenant être TRUE                  # nombre d'espèces de chaque côté
+
+m_phy <- phylolm(PGR ~ OFL + LDMC + LPC, data = dat_p, phy = tree_phy, model = "lambda")
+summary(m_phy)
+phylo_seul <- phylolm(PGR ~ 1, data = dat_p, phy = tree_phy, model = "lambda")
+summary(phylo_seul)
