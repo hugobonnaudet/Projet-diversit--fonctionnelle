@@ -123,8 +123,6 @@ summary(best)
 # Diagnostics
 par(mfrow = c(2, 2)); plot(best); par(mfrow = c(1, 1))
 
-
-
 #Modèle avec les imputations exclu (enlever les 5 lignes)
 sp_exclu <- c("Brachypodium_pinnatum", "Festuca_rubra", "Geranium_dissectum",
               "Trifolium_campestre", "Trifolium_repens")
@@ -186,11 +184,7 @@ ggplot(long, aes(x = value, y = PGR)) +
 #lambda de pagel, variation des traits au sein de la phylogenie sur le taux de croissance
 #de la population
 
-
 ####
-
-
-
 
 #########FAIT Solenn 27.11.2026
 
