@@ -115,6 +115,7 @@ colSums(is.na(X_traits))   # 0 partout
 dat <- data.frame(PGR = d_log$PopGrowthRate, scale(X_traits))
 
 # Modèle complet et colinéarité
+
 full <- glm(PGR ~ ., data = dat, family = gaussian)
 
 # Sélection par AIC
